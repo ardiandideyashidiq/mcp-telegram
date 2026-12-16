@@ -137,6 +137,7 @@ Here's a comprehensive list of tools you can use to interact with Telegram throu
 | `edit_message`   | ✏️ Modify content of previously sent messages                 |
 | `delete_message` | 🗑️ Remove one or multiple messages                            |
 | `get_messages`   | 📜 Retrieve message history with advanced filtering options, including per-topic (`topic_id`) |
+| `export_chat_markdown` | 📄 Export chat or forum topic history to a Markdown file (text only, no media)        |
 
 ### 🔍 Search & Navigation
 

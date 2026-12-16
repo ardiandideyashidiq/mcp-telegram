@@ -12,6 +12,7 @@ from mcp_telegram.telegram import Telegram
 from mcp_telegram.types import (
     Dialog,
     DownloadedMedia,
+    ExportedChat,
     ForumTopic,
     Message,
     Messages,
@@ -547,3 +548,59 @@ async def get_topic_from_link(link: str, ctx: Context[AppContext]) -> ForumTopic
 
     tg = ctx.request_context.lifespan_context.tg
     return await tg.get_topic_from_link(link)
+
+
+@mcp.tool(
+    title="Export Chat to Markdown",
+    annotations=ToolAnnotations(
+        read_only_hint=False,
+        destructive_hint=False,
+        idempotent_hint=False,
+        open_world_hint=True,
+    ),
+)
+async def export_chat_markdown(
+    entity: str,
+    ctx: Context[AppContext],
+    topic_id: int | None = None,
+    limit: int = 1000,
+    path: str | None = None,
+) -> ExportedChat:
+    """Export a chat or forum topic to a Markdown file without media.
+
+    Writes message history (sender, date, text, and reply metadata) to a
+    Markdown file. Media attachments are not downloaded; they are marked as
+    omitted.
+
+    !IMPORTANT: If you are not sure about the entity, use the `search_dialogs`
+    tool first. For forum supergroups, use `get_topics` to find the `topic_id`.
+
+    Args:
+        entity (`str`):
+            The identifier of the chat, group, channel, or forum to export.
+            This can be a Telegram chat ID, username, phone number, or 'me'.
+
+        topic_id (`int`, optional):
+            Export only messages from this forum topic. Defaults to None.
+
+        limit (`int`, optional):
+            The maximum number of messages to export. Defaults to 1000.
+
+        path (`str`, optional):
+            The directory to save the Markdown file. Defaults to the XDG
+            state `exports` directory.
+
+    Returns:
+        `ExportedChat`: The exported file path, message count, dialog, and
+            topic details.
+    """
+
+    _entity = parse_entity(entity)
+    tg = ctx.request_context.lifespan_context.tg
+
+    return await tg.export_chat_markdown(
+        _entity,
+        limit=limit,
+        topic_id=topic_id,
+        path=path,
+    )

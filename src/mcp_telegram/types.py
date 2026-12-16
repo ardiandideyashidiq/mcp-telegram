@@ -149,6 +149,21 @@ class Topics(BaseModel):
     """The total number of topics in the forum."""
 
 
+class ExportedChat(BaseModel):
+    """Result of exporting a chat or forum topic to Markdown."""
+
+    path: str
+    """The path to the exported Markdown file."""
+    message_count: int
+    """The number of messages included in the export."""
+    dialog: Dialog | None = None
+    """The chat the messages were exported from."""
+    topic_id: int | None = None
+    """The forum topic ID, if exporting a specific topic."""
+    topic: ForumTopic | None = None
+    """The forum topic details, if exporting a specific topic."""
+
+
 class Media(BaseModel):
     """A media object."""
 

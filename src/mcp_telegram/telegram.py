@@ -4,6 +4,8 @@ import itertools
 import json
 import logging
 import os
+import re
+import uuid
 
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -11,13 +13,14 @@ from typing import Any
 
 from pydantic import SecretStr, ValidationError
 from pydantic_settings import BaseSettings
-from telethon import TelegramClient, hints, types  # type: ignore
+from telethon import TelegramClient, hints, types, utils  # type: ignore
 from telethon.tl import custom, functions, patched  # type: ignore
 from xdg_base_dirs import xdg_state_home
 
 from mcp_telegram.types import (
     Dialog,
     DownloadedMedia,
+    ExportedChat,
     ForumTopic,
     Media,
     Message,
@@ -48,6 +51,9 @@ class Telegram:
 
         self._downloads_dir = self._state_dir / "downloads"
         self._downloads_dir.mkdir(parents=True, exist_ok=True)
+
+        self._exports_dir = self._state_dir / "exports"
+        self._exports_dir.mkdir(parents=True, exist_ok=True)
 
         self._client: TelegramClient | None = None
 
@@ -698,3 +704,143 @@ class Telegram:
 
         entity, topic_id = parsed_result
         return await self.get_topic(entity, topic_id)
+
+    async def export_chat_markdown(
+        self,
+        entity: str | int,
+        limit: int = 1000,
+        topic_id: int | None = None,
+        path: str | None = None,
+    ) -> ExportedChat:
+        """Export a chat or forum topic to a Markdown file without media.
+
+        Args:
+            entity (`str | int`): The chat, group, channel, or forum identifier.
+            limit (`int`, optional): Maximum number of messages to export.
+                Defaults to 1000.
+            topic_id (`int`, optional): Export only messages from this forum
+                topic. Defaults to None.
+            path (`str`, optional): Directory to save the Markdown file.
+                Defaults to the XDG state `exports` directory.
+
+        Returns:
+            `ExportedChat`: Details about the generated Markdown file.
+        """
+
+        if limit <= 0:
+            raise ValueError("Limit must be greater than 0!")
+
+        _entity: Any = await self.client.get_entity(entity)
+        dialog = Dialog.from_entity(_entity)
+        topic: ForumTopic | None = None
+        if topic_id is not None:
+            topic = await self.get_topic(entity, topic_id)
+
+        iter_kwargs: dict[str, Any] = {}
+        if topic_id is not None:
+            iter_kwargs["reply_to"] = topic_id
+
+        converted_messages: list[Message] = []
+        async for raw_message in self.client.iter_messages(  # type: ignore
+            _entity,
+            **iter_kwargs,
+        ):
+            if not isinstance(raw_message, patched.Message) or isinstance(
+                raw_message, patched.MessageService | patched.MessageEmpty
+            ):
+                continue
+            if raw_message.date is None:
+                continue
+
+            converted_messages.append(Message.from_message(raw_message))
+            if len(converted_messages) >= limit:
+                break
+
+        converted_messages.reverse()
+
+        sender_cache: dict[int, str] = {}
+        lines: list[str] = [
+            f"# {dialog.title}",
+            "",
+            f"- **Chat ID:** `{dialog.id}`",
+            f"- **Type:** {dialog.type.value}",
+        ]
+        if dialog.username:
+            lines.append(f"- **Username:** @{dialog.username}")
+        if topic is not None:
+            lines.append(f"- **Topic:** {topic.title} (`{topic.id}`)")
+        exported_at = datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S UTC")
+        lines.extend(
+            [
+                f"- **Exported at:** {exported_at}",
+                f"- **Messages:** {len(converted_messages)}",
+                "",
+                "---",
+                "",
+            ]
+        )
+
+        for message in converted_messages:
+            sender = "Unknown"
+            if message.sender_id is not None:
+                if message.sender_id not in sender_cache:
+                    try:
+                        sender_entity = await self.client.get_entity(message.sender_id)
+                        sender_cache[message.sender_id] = utils.get_display_name(  # type: ignore
+                            sender_entity
+                        )
+                    except Exception:
+                        sender_cache[message.sender_id] = str(message.sender_id)
+                sender = sender_cache[message.sender_id]
+
+            lines.extend(
+                [
+                    f"## Message `{message.message_id}`",
+                    "",
+                    "- **Sender:** "
+                    + sender
+                    + (
+                        f" (`{message.sender_id}`)"
+                        if message.sender_id is not None
+                        else ""
+                    ),
+                ]
+            )
+            date = (
+                message.date.astimezone(UTC).strftime("%Y-%m-%d %H:%M:%S UTC")
+                if message.date is not None
+                else "Unknown"
+            )
+            lines.append(f"- **Date:** {date}")
+            if message.reply_to is not None:
+                lines.append(f"- **Reply to:** `{message.reply_to}`")
+            if message.topic_id is not None:
+                lines.append(f"- **Topic ID:** `{message.topic_id}`")
+            if message.media is not None:
+                lines.append("- **Media:** omitted")
+            lines.append("")
+
+            body = message.message or ""
+            if body:
+                lines.append(body)
+            elif message.media is not None:
+                lines.append("_[Media omitted]_")
+            else:
+                lines.append("_[Empty message]_")
+            lines.extend(["", "---", ""])
+
+        safe_title = re.sub(r"[^A-Za-z0-9._-]+", "_", dialog.title).strip("_") or "chat"
+        topic_suffix = f"_topic{topic_id}" if topic_id is not None else ""
+        filename = f"{safe_title}{topic_suffix}_{uuid.uuid4().hex[:8]}.md"
+        output_dir = Path(path) if path else self._exports_dir
+        output_dir.mkdir(parents=True, exist_ok=True)
+        filepath = output_dir / filename
+        filepath.write_text("\n".join(lines), encoding="utf-8")
+
+        return ExportedChat(
+            path=str(filepath.resolve()),
+            message_count=len(converted_messages),
+            dialog=dialog,
+            topic_id=topic_id,
+            topic=topic,
+        )
