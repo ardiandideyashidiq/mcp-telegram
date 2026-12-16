@@ -8,6 +8,17 @@ from pathlib import Path
 from telethon.tl import patched  # type: ignore
 
 
+def normalize_phone(phone: str) -> str:
+    """Normalize a phone number by removing spaces, dashes, and parentheses.
+
+    Preserves a leading '+' if present.
+    """
+    cleaned = phone.strip()
+    has_plus = cleaned.startswith("+")
+    digits = re.sub(r"[^\d]", "", cleaned)
+    return f"+{digits}" if has_plus else digits
+
+
 def parse_entity(entity: str) -> int | str:
     """
     Parse a string entity identifier as an integer ID.

@@ -6,6 +6,11 @@ import logging
 import os
 import sys
 
+try:
+    import readline  # noqa: F401  # pyright: ignore[reportUnusedImport]
+except ImportError:
+    pass
+
 from collections.abc import Callable, Coroutine
 from functools import wraps
 from typing import Any
@@ -20,6 +25,7 @@ from rich.table import Table
 
 from mcp_telegram.server import mcp
 from mcp_telegram.telegram import Telegram
+from mcp_telegram.utils import normalize_phone
 
 logging.basicConfig(
     level=logging.DEBUG, format="%(asctime)s - %(levelname)s - %(message)s"
@@ -103,19 +109,21 @@ async def login() -> None:
             "\n[bold cyan]🔑 API ID[/bold cyan]\n"
             "[dim]Enter your Telegram API ID (found on my.telegram.org)[/dim]\n"
             "> "
-        )
+        ).strip()
 
         api_hash = console.input(
             "\n[bold cyan]🔒 API Hash[/bold cyan]\n"
             "[dim]Enter your Telegram API hash (found on my.telegram.org)[/dim]\n"
             "> "
-        )
+        ).strip()
 
-        phone = console.input(
-            "\n[bold cyan]📱 Phone Number[/bold cyan]\n"
-            "[dim]Enter your phone number in international format \
-                (e.g., +1234567890)[/dim]\n"
-            "> "
+        phone = normalize_phone(
+            console.input(
+                "\n[bold cyan]📱 Phone Number[/bold cyan]\n"
+                "[dim]Enter your phone number in international format "
+                "(e.g., +1234567890)[/dim]\n"
+                "> "
+            )
         )
 
         tg.create_client(api_id=api_id, api_hash=api_hash)
@@ -131,7 +139,7 @@ async def login() -> None:
                 "\n[bold cyan]🔢 Verification Code[/bold cyan]\n"
                 "[dim]Enter the code sent to your Telegram[/dim]\n"
                 "> "
-            )
+            ).strip()
 
         def password_callback() -> str:
             return console.input(
