@@ -155,6 +155,8 @@ async def login() -> None:
             password=password_callback,
         )  # type: ignore
 
+        tg.save_credentials(api_id=api_id, api_hash=api_hash)
+
         console.print("\n[bold green]✓[/bold green] [dim]Successfully logged in[/dim]")
 
         user = await tg.client.get_me()
@@ -212,23 +214,32 @@ def logout() -> None:
 def clear_session() -> None:
     """Delete the local Telegram session file."""
 
-    session_file = Telegram().session_file.with_suffix(".session")
+    tg = Telegram()
+    session_file = tg.session_file.with_suffix(".session")
+    credentials_file = tg.credentials_file
 
-    if session_file.exists():
+    removed = False
+    if session_file.exists() or credentials_file.exists():
         try:
-            os.remove(session_file)
-            console.print(
-                Panel.fit(
-                    "[bold green]Session file successfully deleted![/bold green]\n"
-                    "[dim]You can now safely create a new session by logging in again.[/dim]",  # noqa: E501
-                    title="🗑️ Session Cleared",
-                    border_style="green",
+            if session_file.exists():
+                os.remove(session_file)
+                removed = True
+            if credentials_file.exists():
+                os.remove(credentials_file)
+                removed = True
+            if removed:
+                console.print(
+                    Panel.fit(
+                        "[bold green]Session data successfully deleted![/bold green]\n"
+                        "[dim]You can now safely create a new session by logging in again.[/dim]",  # noqa: E501
+                        title="🗑️ Session Cleared",
+                        border_style="green",
+                    )
                 )
-            )
         except Exception as e:
             console.print(
                 Panel.fit(
-                    f"[bold red]Failed to delete session file:[/bold red]\n{str(e)}",
+                    f"[bold red]Failed to delete session data:[/bold red]\n{str(e)}",
                     title="❌ Error",
                     border_style="red",
                 )

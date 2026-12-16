@@ -1,13 +1,15 @@
 """Telegram client wrapper."""
 
 import itertools
+import json
 import logging
+import os
 
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from pydantic import SecretStr
+from pydantic import SecretStr, ValidationError
 from pydantic_settings import BaseSettings
 from telethon import TelegramClient, hints, types  # type: ignore
 from telethon.tl import custom, functions, patched  # type: ignore
@@ -40,6 +42,7 @@ class Telegram:
         self._state_dir.mkdir(parents=True, exist_ok=True)
 
         self._session_file = self._state_dir / "session"
+        self._credentials_file = self._state_dir / "credentials.json"
 
         self._downloads_dir = self._state_dir / "downloads"
         self._downloads_dir.mkdir(parents=True, exist_ok=True)
@@ -55,6 +58,33 @@ class Telegram:
     @property
     def session_file(self) -> Path:
         return self._session_file
+
+    @property
+    def credentials_file(self) -> Path:
+        return self._credentials_file
+
+    def save_credentials(self, api_id: str, api_hash: str) -> None:
+        """Persist Telegram API credentials locally with restricted permissions."""
+        data = {"api_id": api_id, "api_hash": api_hash}
+        self._credentials_file.write_text(json.dumps(data), encoding="utf-8")
+        try:
+            os.chmod(self._credentials_file, 0o600)
+        except OSError:
+            pass
+
+    def load_credentials(self) -> tuple[str, str] | None:
+        """Load saved Telegram API credentials if present."""
+        if not self._credentials_file.exists():
+            return None
+        try:
+            data: Any = json.loads(self._credentials_file.read_text(encoding="utf-8"))
+            api_id = data.get("api_id")
+            api_hash = data.get("api_hash")
+            if isinstance(api_id, str) and isinstance(api_hash, str):
+                return api_id, api_hash
+        except (OSError, json.JSONDecodeError, AttributeError):
+            logger.warning("Failed to read saved credentials file.")
+        return None
 
     def create_client(
         self, api_id: str | None = None, api_hash: str | None = None
@@ -80,7 +110,13 @@ class Telegram:
 
         settings: Settings
         if api_id is None or api_hash is None:
-            settings = Settings()  # type: ignore
+            try:
+                settings = Settings()  # type: ignore
+            except ValidationError:
+                saved = self.load_credentials()
+                if saved is None:
+                    raise
+                settings = Settings(api_id=saved[0], api_hash=SecretStr(saved[1]))
         else:
             settings = Settings(api_id=api_id, api_hash=SecretStr(api_hash))
 
