@@ -1,40 +1,58 @@
 """MCP Telegram Server."""
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from datetime import datetime
 
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import Context, MCPServer
+from mcp.types import ToolAnnotations
 
 from mcp_telegram.telegram import Telegram
 from mcp_telegram.types import Dialog, DownloadedMedia, Message, Messages
 from mcp_telegram.utils import parse_entity
 
 
+@dataclass
+class AppContext:
+    """Application context shared across MCP tool handlers."""
+
+    tg: Telegram
+
+
 @asynccontextmanager
-async def app_lifespan(server: FastMCP) -> AsyncIterator[None]:
+async def app_lifespan(server: MCPServer) -> AsyncGenerator[AppContext, None]:
     """Lifespan manager for the app.
 
     This will connect to Telegram on startup and disconnect on shutdown.
     """
+    tg = Telegram()
+    tg.create_client()
+    await tg.client.connect()
     try:
-        tg.create_client()
-        await tg.client.connect()
-        yield
+        yield AppContext(tg=tg)
     finally:
         await tg.client.disconnect()  # type: ignore
 
 
-tg = Telegram()
-mcp = FastMCP(
+mcp = MCPServer(
     "mcp-telegram",
     lifespan=app_lifespan,
 )
 
 
-@mcp.tool()
+@mcp.tool(
+    title="Send Message",
+    annotations=ToolAnnotations(
+        read_only_hint=False,
+        destructive_hint=False,
+        idempotent_hint=False,
+        open_world_hint=True,
+    ),
+)
 async def send_message(
     entity: str,
+    ctx: Context[AppContext],
     message: str = "",
     file_path: list[str] | None = None,
     reply_to: int | None = None,
@@ -67,6 +85,7 @@ async def send_message(
     """
 
     _entity = parse_entity(entity)
+    tg = ctx.request_context.lifespan_context.tg
 
     await tg.send_message(
         _entity,
@@ -78,8 +97,18 @@ async def send_message(
     return f"Message sent to {entity}"
 
 
-@mcp.tool()
-async def edit_message(entity: str, message_id: int, message: str) -> str:
+@mcp.tool(
+    title="Edit Message",
+    annotations=ToolAnnotations(
+        read_only_hint=False,
+        destructive_hint=False,
+        idempotent_hint=True,
+        open_world_hint=True,
+    ),
+)
+async def edit_message(
+    entity: str, message_id: int, message: str, ctx: Context[AppContext]
+) -> str:
     """Edit a message from a specific entity.
 
     Edits a message from a specific entity.
@@ -101,14 +130,25 @@ async def edit_message(entity: str, message_id: int, message: str) -> str:
     """
 
     _entity = parse_entity(entity)
+    tg = ctx.request_context.lifespan_context.tg
 
     await tg.edit_message(_entity, message_id, message)
 
     return f"Message edited in {entity}"
 
 
-@mcp.tool()
-async def delete_message(entity: str, message_ids: list[int]) -> str:
+@mcp.tool(
+    title="Delete Message",
+    annotations=ToolAnnotations(
+        read_only_hint=False,
+        destructive_hint=True,
+        idempotent_hint=True,
+        open_world_hint=True,
+    ),
+)
+async def delete_message(
+    entity: str, message_ids: list[int], ctx: Context[AppContext]
+) -> str:
     """Delete messages from a specific entity.
 
     Deletes messages from a specific entity.
@@ -129,15 +169,25 @@ async def delete_message(entity: str, message_ids: list[int]) -> str:
     """
 
     _entity = parse_entity(entity)
+    tg = ctx.request_context.lifespan_context.tg
 
     await tg.delete_message(_entity, message_ids)
 
     return f"Messages deleted from {entity}"
 
 
-@mcp.tool()
+@mcp.tool(
+    title="Search Dialogs",
+    annotations=ToolAnnotations(
+        read_only_hint=True,
+        open_world_hint=True,
+    ),
+)
 async def search_dialogs(
-    query: str, limit: int = 10, global_search: bool = False
+    query: str,
+    ctx: Context[AppContext],
+    limit: int = 10,
+    global_search: bool = False,
 ) -> list[Dialog]:
     """Search for users, groups, and channels.
 
@@ -164,11 +214,18 @@ async def search_dialogs(
             or an error message if request failed.
     """
 
+    tg = ctx.request_context.lifespan_context.tg
     return await tg.search_dialogs(query, limit, global_search)
 
 
-@mcp.tool()
-async def get_draft(entity: str) -> str:
+@mcp.tool(
+    title="Get Draft",
+    annotations=ToolAnnotations(
+        read_only_hint=True,
+        open_world_hint=True,
+    ),
+)
+async def get_draft(entity: str, ctx: Context[AppContext]) -> str:
     """Get the draft message for a specific entity.
 
     Finds the draft message for an entity specified by username, chat_id,
@@ -190,12 +247,21 @@ async def get_draft(entity: str) -> str:
     """
 
     _entity = parse_entity(entity)
+    tg = ctx.request_context.lifespan_context.tg
 
     return await tg.get_draft(_entity)
 
 
-@mcp.tool()
-async def set_draft(entity: str, message: str) -> str:
+@mcp.tool(
+    title="Set Draft",
+    annotations=ToolAnnotations(
+        read_only_hint=False,
+        destructive_hint=False,
+        idempotent_hint=True,
+        open_world_hint=True,
+    ),
+)
+async def set_draft(entity: str, message: str, ctx: Context[AppContext]) -> str:
     """Set a draft message for a specific entity.
 
     Sets a draft message for an entity specified by username, chat_id,
@@ -219,15 +285,25 @@ async def set_draft(entity: str, message: str) -> str:
     """
 
     _entity = parse_entity(entity)
+    tg = ctx.request_context.lifespan_context.tg
 
     await tg.set_draft(_entity, message)
 
     return f"Draft saved for {_entity}"
 
 
-@mcp.tool()
+@mcp.tool(
+    title="Get Messages",
+    annotations=ToolAnnotations(
+        read_only_hint=False,
+        destructive_hint=False,
+        idempotent_hint=True,
+        open_world_hint=True,
+    ),
+)
 async def get_messages(
     entity: str,
+    ctx: Context[AppContext],
     limit: int = 10,
     start_date: datetime | None = None,
     end_date: datetime | None = None,
@@ -273,6 +349,7 @@ async def get_messages(
     """
 
     _entity = parse_entity(entity)
+    tg = ctx.request_context.lifespan_context.tg
 
     return await tg.get_messages(
         _entity,
@@ -284,9 +361,19 @@ async def get_messages(
     )
 
 
-@mcp.tool()
+@mcp.tool(
+    title="Download Media",
+    annotations=ToolAnnotations(
+        read_only_hint=False,
+        destructive_hint=False,
+        open_world_hint=True,
+    ),
+)
 async def media_download(
-    entity: str, message_id: int, path: str | None = None
+    entity: str,
+    message_id: int,
+    ctx: Context[AppContext],
+    path: str | None = None,
 ) -> DownloadedMedia:
     """Download media from a specific message to a unique local file.
 
@@ -315,12 +402,19 @@ async def media_download(
             of the downloaded file if successful or an error message.
     """
     _entity = parse_entity(entity)
+    tg = ctx.request_context.lifespan_context.tg
 
     return await tg.download_media(_entity, message_id, path)
 
 
-@mcp.tool()
-async def message_from_link(link: str) -> Message:
+@mcp.tool(
+    title="Get Message from Link",
+    annotations=ToolAnnotations(
+        read_only_hint=True,
+        open_world_hint=True,
+    ),
+)
+async def message_from_link(link: str, ctx: Context[AppContext]) -> Message:
     """Get a message from a link.
 
     Retrieves a message from a link.
@@ -335,4 +429,5 @@ async def message_from_link(link: str) -> Message:
         `Message`: The message from the link if successful, or an error message.
     """
 
+    tg = ctx.request_context.lifespan_context.tg
     return await tg.message_from_link(link)

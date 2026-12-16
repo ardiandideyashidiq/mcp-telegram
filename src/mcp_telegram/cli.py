@@ -172,7 +172,7 @@ async def login() -> None:
         sys.exit(1)
     finally:
         if tg.client.is_connected():
-            tg.client.disconnect()
+            await tg.client.disconnect()  # type: ignore
 
 
 @app.command()
@@ -293,7 +293,7 @@ async def tools() -> None:
         table.add_row(
             f"[bold]{tool.name}[/bold]",
             tool.description or "[dim]No description[/dim]",
-            _format_parameters(tool.inputSchema),
+            _format_parameters(tool.input_schema),
         )
 
     console.print(table)

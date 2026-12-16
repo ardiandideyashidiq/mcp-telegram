@@ -45,11 +45,13 @@ class Dialog(BaseModel):
                 return DialogType.USER
         elif isinstance(entity, types.Chat):
             return DialogType.GROUP
-        else:
+        elif isinstance(entity, types.Channel):
             if entity.megagroup:
                 return DialogType.GROUP
             else:
                 return DialogType.CHANNEL
+        else:
+            return DialogType.GROUP
 
     @staticmethod
     def from_entity(entity: hints.Entity, can_send_message: bool = False) -> "Dialog":
@@ -65,7 +67,9 @@ class Dialog(BaseModel):
         id: int = utils.get_peer_id(entity)  # type: ignore
         title = utils.get_display_name(entity)  # type: ignore
         type: DialogType = Dialog.get_dialog_type(entity)
-        username = entity.username if not isinstance(entity, types.Chat) else None
+        username: str | None = (
+            entity.username if isinstance(entity, (types.User, types.Channel)) else None
+        )
         phone_number = entity.phone if isinstance(entity, types.User) else None
 
         return Dialog(

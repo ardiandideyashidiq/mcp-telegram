@@ -3,7 +3,7 @@ name = "mcp-telegram"
 version = "0.1.11"
 description = "MCP Server for Telegram"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 authors = [{ name = "Yeabsira Driba" }]
 maintainers = [
     { name = "Yeabsira Driba", email = "dryeab@gmail.com" }
@@ -11,13 +11,13 @@ maintainers = [
 keywords = ["git", "mcp", "llm", "automation", "telegram"]
 license = { text = "MIT" }
 dependencies = [
-    "cryptg>=0.5.0.post0",
-    "mcp[cli]>=1.6.0",
-    "pydantic>=2.11.1",
-    "pydantic-settings>=2.8.1",
-    "rich>=14.0.0",
-    "telethon>=1.39.0",
-    "typer>=0.15.2",
+    "cryptg>=0.6.1",
+    "mcp[cli]>=2.3.0",
+    "pydantic>=2.14.0",
+    "pydantic-settings>=2.15.0",
+    "rich>=15.0.0",
+    "telethon>=1.46.0",
+    "typer>=0.29.0",
     "xdg-base-dirs>=6.0.2",
 ]
 
@@ -25,10 +25,10 @@ dependencies = [
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
-[tool.uv]
-dev-dependencies = [
-    "pyright>=1.1.389",
-    "ruff>=0.8.0",
+[dependency-groups]
+dev = [
+    "pyright>=1.1.414",
+    "ruff>=0.17.0",
     "twine>=6.1.0",
 ]
 
@@ -53,7 +53,7 @@ order-by-type = false
 
 [tool.ruff]
 line-length = 88
-target-version = "py310"
+target-version = "py311"
 
 [project.urls]
 Repository = "https://github.com/dryeab/mcp-telegram"

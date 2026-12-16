@@ -3,7 +3,7 @@
 import itertools
 import logging
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -121,7 +121,7 @@ class Telegram:
                         f"File {path} does not exist or is not a file."
                     )
 
-        await self.client.send_message(
+        await self.client.send_message(  # type: ignore
             entity,
             message,
             file=file_path,  # type: ignore
@@ -213,7 +213,7 @@ class Telegram:
         """
 
         if end_date is None:
-            end_date = datetime.now(timezone.utc)
+            end_date = datetime.now(UTC)
 
         # make it very old if start_date is not provided
         if start_date is None:
@@ -221,9 +221,9 @@ class Telegram:
 
         # make sure the dates are timezone-aware
         if start_date.tzinfo is None:
-            start_date = start_date.replace(tzinfo=timezone.utc)
+            start_date = start_date.replace(tzinfo=UTC)
         if end_date.tzinfo is None:
-            end_date = end_date.replace(tzinfo=timezone.utc)
+            end_date = end_date.replace(tzinfo=UTC)
 
         _entity = await self.client.get_entity(entity)
         assert isinstance(_entity, hints.Entity)
@@ -418,7 +418,7 @@ class Telegram:
         if limit <= 0:
             raise ValueError("Limit must be greater than 0!")
 
-        response: Any = await self.client(
+        response: Any = await self.client(  # type: ignore
             functions.contacts.SearchRequest(
                 q=query,
                 limit=limit,
