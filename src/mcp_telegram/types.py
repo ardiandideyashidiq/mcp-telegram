@@ -34,6 +34,8 @@ class Dialog(BaseModel):
     """The number of unread messages in the dialog."""
     can_send_message: bool
     """Whether the user can send messages to the dialog."""
+    is_forum: bool = False
+    """Whether the dialog is a forum-enabled supergroup with topics."""
 
     @staticmethod
     def get_dialog_type(entity: hints.Entity) -> "DialogType":
@@ -80,7 +82,71 @@ class Dialog(BaseModel):
             phone_number=phone_number,
             unread_messages_count=0,
             can_send_message=can_send_message,
+            is_forum=bool(getattr(entity, "forum", False)),
         )
+
+
+class ForumTopic(BaseModel):
+    """A topic in a Telegram forum supergroup."""
+
+    id: int
+    """The ID of the topic."""
+    title: str
+    """The title of the topic."""
+    top_message: int
+    """The ID of the latest message in the topic."""
+    date: datetime | None = None
+    """The date and time the topic was created."""
+    icon_color: int | None = None
+    """The icon color of the topic."""
+    icon_emoji_id: int | None = None
+    """The custom emoji ID used as the topic icon."""
+    closed: bool = False
+    """Whether the topic is closed."""
+    pinned: bool = False
+    """Whether the topic is pinned."""
+    hidden: bool = False
+    """Whether the topic is hidden in the topic list."""
+    unread_count: int = 0
+    """The number of unread messages in the topic."""
+    unread_mentions_count: int = 0
+    """The number of unread mentions in the topic."""
+    unread_reactions_count: int = 0
+    """The number of unread reactions in the topic."""
+    unread_poll_votes_count: int = 0
+    """The number of unread poll votes in the topic."""
+
+    @staticmethod
+    def from_topic(topic: types.TypeForumTopic) -> typing.Union["ForumTopic", None]:
+        """Convert a Telethon forum topic object to a `ForumTopic` object."""
+
+        if not isinstance(topic, types.ForumTopic):
+            return None
+
+        return ForumTopic(
+            id=topic.id,
+            title=topic.title,
+            top_message=topic.top_message,
+            date=topic.date,
+            icon_color=topic.icon_color,
+            icon_emoji_id=topic.icon_emoji_id,
+            closed=bool(topic.closed),
+            pinned=bool(topic.pinned),
+            hidden=bool(topic.hidden),
+            unread_count=topic.unread_count,
+            unread_mentions_count=topic.unread_mentions_count,
+            unread_reactions_count=topic.unread_reactions_count,
+            unread_poll_votes_count=topic.unread_poll_votes_count,
+        )
+
+
+class Topics(BaseModel):
+    """A list of forum topics and the total number of topics."""
+
+    topics: list[ForumTopic]
+    """The forum topics."""
+    count: int = 0
+    """The total number of topics in the forum."""
 
 
 class Media(BaseModel):
@@ -156,6 +222,8 @@ class Message(BaseModel):
     """The media associated with the message."""
     reply_to: int | None = None
     """The message ID that this message is replying to."""
+    topic_id: int | None = None
+    """The ID of the forum topic this message belongs to, if any."""
 
     @staticmethod
     def from_message(message: patched.Message) -> "Message":
@@ -176,6 +244,7 @@ class Message(BaseModel):
             message.text if isinstance(message.text, str) else None  # type: ignore
         )
         reply_to: int | None = None
+        topic_id: int | None = None
         if message.reply_to and isinstance(message.reply_to, types.MessageReplyHeader):
             try:
                 reply_to = (
@@ -183,8 +252,15 @@ class Message(BaseModel):
                     if message.reply_to.reply_to_msg_id
                     else None
                 )
+                if message.reply_to.forum_topic:
+                    topic_id = (
+                        int(message.reply_to.reply_to_top_id)
+                        if message.reply_to.reply_to_top_id
+                        else reply_to
+                    )
             except (AttributeError, TypeError, ValueError):
                 reply_to = None
+                topic_id = None
 
         return Message(
             message_id=message.id,
@@ -194,6 +270,7 @@ class Message(BaseModel):
             date=message.date,
             media=media,
             reply_to=reply_to,
+            topic_id=topic_id,
         )
 
 

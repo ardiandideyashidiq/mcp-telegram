@@ -27,6 +27,7 @@ Built with [Telethon](https://github.com/LonamiWebs/Telethon), this server allow
 - [🧰 Available Tools](#-available-tools)
   - [📨 Messaging Tools](#-messaging-tools)
   - [🔍 Search & Navigation](#-search--navigation)
+  - [🧵 Forum Topics](#-forum-topics)
   - [📝 Draft Management](#-draft-management)
   - [📂 Media Handling](#-media-handling)
 - [🛠️ Troubleshooting](#️-troubleshooting)
@@ -135,7 +136,7 @@ Here's a comprehensive list of tools you can use to interact with Telegram throu
 | `send_message`   | ✉️ Send text messages or files to any user, group, or channel |
 | `edit_message`   | ✏️ Modify content of previously sent messages                 |
 | `delete_message` | 🗑️ Remove one or multiple messages                            |
-| `get_messages`   | 📜 Retrieve message history with advanced filtering options   |
+| `get_messages`   | 📜 Retrieve message history with advanced filtering options, including per-topic (`topic_id`) |
 
 ### 🔍 Search & Navigation
 
@@ -143,6 +144,17 @@ Here's a comprehensive list of tools you can use to interact with Telegram throu
 | ------------------- | ------------------------------------------------------- |
 | `search_dialogs`    | 🔎 Find users, groups, and channels by name or username |
 | `message_from_link` | 🔗 Access specific messages using Telegram links        |
+
+### 🧵 Forum Topics
+
+| Tool                 | Description                                                            |
+| -------------------- | ---------------------------------------------------------------------- |
+| `get_topics`         | 🧵 List topics in a forum-enabled supergroup                           |
+| `get_topic`          | 📌 Get details of a single forum topic by ID                           |
+| `get_topic_from_link`| 🔗 Resolve a topic link like `https://t.me/group/2242` to topic details |
+
+Use the `topic_id` returned by these tools with `get_messages` and `send_message`
+to read from or send messages to a specific topic.
 
 ### 📝 Draft Management
 

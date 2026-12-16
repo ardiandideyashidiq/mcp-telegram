@@ -18,9 +18,11 @@ from xdg_base_dirs import xdg_state_home
 from mcp_telegram.types import (
     Dialog,
     DownloadedMedia,
+    ForumTopic,
     Media,
     Message,
     Messages,
+    Topics,
 )
 from mcp_telegram.utils import get_unique_filename, parse_telegram_url
 
@@ -134,8 +136,9 @@ class Telegram:
         message: str = "",
         file_path: list[str] | None = None,
         reply_to: int | None = None,
+        topic_id: int | None = None,
     ) -> None:
-        """Send a message to a Telegram user, group, or channel.
+        """Send a message to a Telegram user, group, channel, or forum topic.
 
         Args:
             entity (`str | int`): The recipient of the message.
@@ -143,6 +146,8 @@ class Telegram:
             file_path (`list[str]`, optional): The list of paths to the files
                 to be sent.
             reply_to (`int`, optional): The message ID to reply to.
+            topic_id (`int`, optional): The forum topic ID to send the message
+                to. Only applicable to forum-enabled supergroups.
 
         Raises:
             `FileNotFoundError`: If a file does not exist or is not a file.
@@ -157,12 +162,71 @@ class Telegram:
                         f"File {path} does not exist or is not a file."
                     )
 
+        if topic_id is not None:
+            await self._send_topic_message(
+                entity,
+                topic_id,
+                message,
+                file_path=file_path,
+                reply_to=reply_to,
+            )
+            return
+
         await self.client.send_message(  # type: ignore
             entity,
             message,
             file=file_path,  # type: ignore
             reply_to=reply_to,  # type: ignore
         )
+
+    @staticmethod
+    def _topic_reply_header(topic_id: int, reply_to: int | None = None) -> Any:
+        """Build an `InputReplyToMessage` pointing to a forum topic."""
+
+        return types.InputReplyToMessage(
+            reply_to_msg_id=reply_to if reply_to is not None else topic_id,
+            top_msg_id=topic_id,
+        )
+
+    async def _send_topic_message(
+        self,
+        entity: str | int,
+        topic_id: int,
+        message: str = "",
+        file_path: list[str] | None = None,
+        reply_to: int | None = None,
+    ) -> None:
+        """Send a text message or files to a specific forum topic."""
+
+        _entity: Any = await self.client.get_entity(entity)
+        peer: Any = await self.client.get_input_entity(_entity)
+        reply_header = self._topic_reply_header(topic_id, reply_to)
+
+        if not file_path:
+            parsed: Any = await self.client._parse_message_text(message, ())  # type: ignore
+            request = functions.messages.SendMessageRequest(
+                peer=peer,
+                message=parsed[0],
+                entities=parsed[1],
+                reply_to=reply_header,
+            )
+            await self.client(request)
+            return
+
+        for index, path in enumerate(file_path):
+            caption = message if index == 0 else ""
+            parsed = await self.client._parse_message_text(caption, ())  # type: ignore
+            uploaded: Any = await self.client._file_to_media(path)  # type: ignore
+            if not uploaded[1]:
+                raise TypeError(f"Cannot use {path!r} as file")
+            request = functions.messages.SendMediaRequest(
+                peer=peer,
+                media=uploaded[1],
+                message=parsed[0],
+                entities=parsed[1],
+                reply_to=reply_header,
+            )
+            await self.client(request)
 
     async def edit_message(
         self, entity: str | int, message_id: int, message: str
@@ -226,8 +290,9 @@ class Telegram:
         end_date: datetime | None = None,
         unread: bool = False,
         mark_as_read: bool = False,
+        topic_id: int | None = None,
     ) -> Messages:
-        """Get messages from a specific entity.
+        """Get messages from a specific entity or forum topic.
 
         Args:
             entity (`str | int`):
@@ -242,6 +307,8 @@ class Telegram:
                 Whether to get only unread messages. Defaults to False.
             mark_as_read (`bool`, optional):
                 Whether to mark the messages as read. Defaults to False.
+            topic_id (`int`, optional):
+                The forum topic ID to get messages from. Defaults to None.
 
         Returns:
             `list[Message]`:
@@ -270,10 +337,16 @@ class Telegram:
                 return Messages(messages=[], dialog=dialog)
             limit = min(limit, dialog.unread_messages_count)
 
+        iter_kwargs: dict[str, Any] = {
+            "offset_date": end_date,  # fetching messages older than end_date
+        }
+        if topic_id is not None:
+            iter_kwargs["reply_to"] = topic_id
+
         results: list[Message] = []
         async for message in self.client.iter_messages(  # type: ignore
             _entity,
-            offset_date=end_date,  # fetching messages older than end_date
+            **iter_kwargs,
         ):
             # Skip service messages and empty messages immediately
             if not isinstance(message, patched.Message) or isinstance(
@@ -488,3 +561,140 @@ class Telegram:
         result.sort(key=lambda x: priority.get(x.id))  # type: ignore
 
         return result
+
+    async def _ensure_forum(self, entity: str | int) -> types.Channel:
+        """Resolve an entity and ensure it is a forum-enabled supergroup."""
+
+        _entity: Any = await self.client.get_entity(entity)
+        if not isinstance(_entity, types.Channel) or not _entity.forum:
+            raise ValueError(f"Entity {entity} is not a forum-enabled supergroup.")
+        return _entity
+
+    async def get_topics(
+        self,
+        entity: str | int,
+        limit: int = 20,
+        query: str | None = None,
+    ) -> Topics:
+        """List forum topics in a forum-enabled supergroup.
+
+        Args:
+            entity (`str | int`): The forum supergroup identifier.
+            limit (`int`, optional): Maximum number of topics to return.
+                Defaults to 20.
+            query (`str`, optional): Optional text to filter topics by title.
+
+        Returns:
+            `Topics`: The matching topics and total topic count.
+        """
+
+        if limit <= 0:
+            raise ValueError("Limit must be greater than 0!")
+
+        _entity: Any = await self._ensure_forum(entity)
+        peer: Any = await self.client.get_input_entity(_entity)
+        topics: list[ForumTopic] = []
+        offset_date: datetime | None = None
+        offset_id = 0
+        offset_topic = 0
+        total = 0
+
+        while len(topics) < limit:
+            chunk_size = min(100, limit - len(topics))
+            response: Any = await self.client(  # type: ignore
+                functions.messages.GetForumTopicsRequest(
+                    peer=peer,
+                    q=query,
+                    offset_date=offset_date,
+                    offset_id=offset_id,
+                    offset_topic=offset_topic,
+                    limit=chunk_size,
+                )
+            )
+            assert isinstance(response, types.messages.ForumTopics)
+            total = response.count
+
+            if not response.topics:
+                break
+
+            for raw_topic in response.topics:
+                topic = ForumTopic.from_topic(raw_topic)
+                if topic is not None:
+                    topics.append(topic)
+
+            if len(response.topics) < chunk_size:
+                break
+
+            last = response.topics[-1]
+            next_offset_date = getattr(last, "date", None)
+            next_offset_id = getattr(last, "top_message", 0) or getattr(last, "id", 0)
+            next_offset_topic = getattr(last, "id", 0)
+            if (
+                next_offset_date == offset_date
+                and next_offset_id == offset_id
+                and next_offset_topic == offset_topic
+            ):
+                break
+            offset_date = next_offset_date
+            offset_id = next_offset_id
+            offset_topic = next_offset_topic
+
+        return Topics(topics=topics[:limit], count=total)
+
+    async def get_topic(self, entity: str | int, topic_id: int) -> ForumTopic:
+        """Get a single forum topic by its ID.
+
+        Args:
+            entity (`str | int`): The forum supergroup identifier.
+            topic_id (`int`): The ID of the topic.
+
+        Returns:
+            `ForumTopic`: The requested topic.
+
+        Raises:
+            `ValueError`: If the topic does not exist or was deleted.
+        """
+
+        if topic_id <= 0:
+            raise ValueError("Topic ID must be greater than 0!")
+
+        _entity: Any = await self._ensure_forum(entity)
+        peer: Any = await self.client.get_input_entity(_entity)
+        response: Any = await self.client(  # type: ignore
+            functions.messages.GetForumTopicsByIDRequest(
+                peer=peer,
+                topics=[topic_id],
+            )
+        )
+        assert isinstance(response, types.messages.ForumTopics)
+
+        for raw_topic in response.topics:
+            topic = ForumTopic.from_topic(raw_topic)
+            if topic is not None:
+                return topic
+
+        raise ValueError(f"Topic {topic_id} not found or deleted in {entity}.")
+
+    async def get_topic_from_link(self, link: str) -> ForumTopic:
+        """Get a forum topic from a Telegram topic link.
+
+        Handles links like `https://t.me/username/2242`, where the trailing
+        number is the topic ID.
+
+        Args:
+            link (`str`): The Telegram topic link.
+
+        Returns:
+            `ForumTopic`: The topic referenced by the link.
+
+        Raises:
+            `ValueError`: If the link is not a valid Telegram topic link.
+        """
+
+        parsed_result = parse_telegram_url(link)
+
+        if parsed_result is None:
+            raise ValueError(f"Could not parse valid entity/topic ID from link: {link}")
+
+        entity, topic_id = parsed_result
+        return await self.get_topic(entity, topic_id)

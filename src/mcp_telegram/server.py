@@ -9,7 +9,14 @@ from mcp.server.mcpserver import Context, MCPServer
 from mcp.types import ToolAnnotations
 
 from mcp_telegram.telegram import Telegram
-from mcp_telegram.types import Dialog, DownloadedMedia, Message, Messages
+from mcp_telegram.types import (
+    Dialog,
+    DownloadedMedia,
+    ForumTopic,
+    Message,
+    Messages,
+    Topics,
+)
 from mcp_telegram.utils import parse_entity
 
 
@@ -56,13 +63,16 @@ async def send_message(
     message: str = "",
     file_path: list[str] | None = None,
     reply_to: int | None = None,
+    topic_id: int | None = None,
 ) -> str:
-    """Send a message to a Telegram user, group, or channel.
+    """Send a message to a Telegram user, group, channel, or forum topic.
 
     It allows sending text messages to any Telegram entity identified by `entity`.
 
     !IMPORTANT: If you are not sure about the entity, use the `search_dialogs`
     tool and ask the user to select the correct entity from the list.
+    For forum supergroups, use `get_topics` to find the `topic_id` and pass it
+    to send a message into a specific topic.
 
     Args:
         entity (`str`): The identifier of where to send the message.
@@ -79,6 +89,9 @@ async def send_message(
 
         reply_to (`int`, optional): The message ID to reply to.
 
+        topic_id (`int`, optional): The forum topic ID to send the message to.
+            Only applicable to forum-enabled supergroups.
+
     Returns:
         `str`:
             A success message if sent, or an error message if failed.
@@ -92,9 +105,12 @@ async def send_message(
         message,
         file_path=file_path,
         reply_to=reply_to,
+        topic_id=topic_id,
     )
 
-    return f"Message sent to {entity}"
+    return f"Message sent to {entity}" + (
+        f" (topic {topic_id})" if topic_id is not None else ""
+    )
 
 
 @mcp.tool(
@@ -309,15 +325,18 @@ async def get_messages(
     end_date: datetime | None = None,
     unread: bool = False,
     mark_as_read: bool = False,
+    topic_id: int | None = None,
 ) -> Messages:
-    """Get messages from a specific entity.
+    """Get messages from a specific entity or forum topic.
 
     Retrieves messages from an entity specified by username, chat_id,
-    phone number, or 'me'.
+    phone number, or 'me'. For forum supergroups, pass `topic_id` to read
+    messages from a specific topic.
 
     !IMPORTANT: If the entity is not found, it will return an error message.
     If you are not sure about the entity, use the `search_dialogs`
     tool and ask the user to select the correct entity from the list.
+    For forum supergroups, use `get_topics` to find the `topic_id`.
 
     Args:
         entity (`str`):
@@ -342,6 +361,10 @@ async def get_messages(
             Whether to mark the messages as read.
             Defaults to False.
 
+        topic_id (`int`, optional):
+            The forum topic ID to get messages from.
+            Defaults to None.
+
     Returns:
         `Messages`:
             A list of messages from the entity and the dialog the messages
@@ -353,11 +376,12 @@ async def get_messages(
 
     return await tg.get_messages(
         _entity,
-        limit,
-        start_date,
-        end_date,
-        unread,
-        mark_as_read,
+        limit=limit,
+        start_date=start_date,
+        end_date=end_date,
+        unread=unread,
+        mark_as_read=mark_as_read,
+        topic_id=topic_id,
     )
 
 
@@ -431,3 +455,95 @@ async def message_from_link(link: str, ctx: Context[AppContext]) -> Message:
 
     tg = ctx.request_context.lifespan_context.tg
     return await tg.message_from_link(link)
+
+
+@mcp.tool(
+    title="Get Forum Topics",
+    annotations=ToolAnnotations(
+        read_only_hint=True,
+        open_world_hint=True,
+    ),
+)
+async def get_topics(
+    entity: str,
+    ctx: Context[AppContext],
+    limit: int = 20,
+    query: str | None = None,
+) -> Topics:
+    """List topics in a Telegram forum-enabled supergroup.
+
+    Retrieves forum topics with their topic IDs, titles, unread counts, and
+    metadata. Use the returned topic IDs with `get_messages` or `send_message`
+    to read from or write to a specific topic.
+
+    !IMPORTANT: If you are not sure about the entity, use the `search_dialogs`
+    tool first. Only forum-enabled supergroups have topics.
+
+    Args:
+        entity (`str`):
+            The identifier of the forum supergroup. This can be a Telegram chat
+            ID, a username, a phone number, or a group username.
+
+        limit (`int`, optional):
+            The maximum number of topics to return. Defaults to 20.
+
+        query (`str`, optional):
+            Optional text to filter topics by title.
+
+    Returns:
+        `Topics`: The list of forum topics and the total topic count.
+    """
+
+    _entity = parse_entity(entity)
+    tg = ctx.request_context.lifespan_context.tg
+
+    return await tg.get_topics(_entity, limit=limit, query=query)
+
+
+@mcp.tool(
+    title="Get Forum Topic",
+    annotations=ToolAnnotations(
+        read_only_hint=True,
+        open_world_hint=True,
+    ),
+)
+async def get_topic(entity: str, topic_id: int, ctx: Context[AppContext]) -> ForumTopic:
+    """Get details of a single topic in a Telegram forum supergroup.
+
+    Args:
+        entity (`str`): The identifier of the forum supergroup.
+        topic_id (`int`): The ID of the topic, e.g. from `get_topics` or a
+            topic link like `https://t.me/group/2242`.
+
+    Returns:
+        `ForumTopic`: The requested topic details.
+    """
+
+    _entity = parse_entity(entity)
+    tg = ctx.request_context.lifespan_context.tg
+
+    return await tg.get_topic(_entity, topic_id)
+
+
+@mcp.tool(
+    title="Get Forum Topic from Link",
+    annotations=ToolAnnotations(
+        read_only_hint=True,
+        open_world_hint=True,
+    ),
+)
+async def get_topic_from_link(link: str, ctx: Context[AppContext]) -> ForumTopic:
+    """Get a forum topic from a Telegram topic link.
+
+    Supports links such as `https://t.me/groupusername/2242`, where the
+    trailing number is the topic ID.
+
+    Args:
+        link (`str`): The Telegram topic link.
+
+    Returns:
+        `ForumTopic`: The topic referenced by the link.
+    """
+
+    tg = ctx.request_context.lifespan_context.tg
+    return await tg.get_topic_from_link(link)
