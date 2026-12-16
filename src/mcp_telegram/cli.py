@@ -102,15 +102,13 @@ async def login() -> None:
         api_id = console.input(
             "\n[bold cyan]🔑 API ID[/bold cyan]\n"
             "[dim]Enter your Telegram API ID (found on my.telegram.org)[/dim]\n"
-            "> ",
-            password=True,
+            "> "
         )
 
         api_hash = console.input(
             "\n[bold cyan]🔒 API Hash[/bold cyan]\n"
             "[dim]Enter your Telegram API hash (found on my.telegram.org)[/dim]\n"
-            "> ",
-            password=True,
+            "> "
         )
 
         phone = console.input(
